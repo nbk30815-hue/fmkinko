@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>金庫引継計算</title>
+  <!-- Tailwind CSS の読み込み -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- LIFF SDK（LINEミニアプリ用）の読み込み -->
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <!-- Google Fonts (Inter & Noto Sans JP) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* 数値入力のスピンボタン（上下矢印）を非表示にしてスッキリさせる */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 antialiased min-h-screen pb-12">
+
+  <!-- メインコンテナ（縦長スマホ画面・LINEミニアプリに最適化） -->
+  <div id="appContainer" class="max-w-md mx-auto bg-white min-h-screen sm:min-h-0 sm:my-6 sm:rounded-2xl sm:shadow-lg overflow-hidden border border-slate-200">
+    
+    <!-- ヘッダー -->
+    <header class="bg-slate-800 text-white px-3.5 py-3 flex items-center justify-between sticky top-0 z-20 shadow-sm gap-2">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+          <circle cx="12" cy="12" r="3"></circle>
+          <line x1="12" y1="7" x2="12" y2="9"></line>
+          <line x1="12" y1="15" x2="12" y2="17"></line>
+          <line x1="7" y1="12" x2="9" y2="12"></line>
+          <line x1="15" y1="12" x2="17" y2="12"></line>
+        </svg>
+        <h1 class="text-base sm:text-lg font-bold tracking-wide">金庫引継</h1>
+      </div>
+
+      <!-- 右側ボタングループ（クリアー ＆ アプリ終了） -->
+      <div class="flex items-center gap-1.5">
+        <button 
+          type="button" 
+          id="clearBtn"
+          class="bg-rose-500 hover:bg-rose-600 active:bg-rose-700 text-white text-xs sm:text-sm font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-sm transition-colors flex items-center gap-1 shrink-0"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 6h18"></path>
+            <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+            <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+          </svg>
+          クリアー
+        </button>
+
+        <button 
+          type="button" 
+          id="exitAppBtn"
+          class="bg-slate-600 hover:bg-slate-500 active:bg-slate-700 text-white text-xs sm:text-sm font-bold px-2.5 sm:px-3 py-1.5 rounded-lg shadow-sm border border-slate-500 transition-colors flex items-center gap-1 shrink-0"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 sm:h-4 sm:w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          アプリ終了
+        </button>
+      </div>
+    </header>
+
+    <!-- 上部サマリーエリア（設定金額・現在合計・過不足） -->
+    <section class="bg-slate-50 p-4 border-b border-slate-200 space-y-3">
+      
+      <!-- 設定金額（初期値390,000円・変更可能） -->
+      <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
+        <div>
+          <label for="targetAmount" class="block text-xs font-bold text-slate-500">設定金額（変更可）</label>
+          <span class="text-[11px] text-slate-400">初期値: 390,000円</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <input 
+            type="number" 
+            id="targetAmount" 
+            value="390000" 
+            inputmode="numeric"
+            class="w-32 text-right font-bold text-lg text-slate-800 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+          >
+          <span class="text-sm font-bold text-slate-600">円</span>
+        </div>
+      </div>
+
+      <!-- 合計金額 ＆ 過不足差額 -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <!-- 現在合計 -->
+        <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-xs font-bold text-slate-500 mb-1">合計金額</div>
+          <div class="text-right">
+            <span id="totalAmountDisplay" class="text-xl font-bold text-slate-900 tracking-tight">0</span>
+            <span class="text-xs font-bold text-slate-600 ml-0.5">円</span>
+          </div>
+        </div>
+
+        <!-- 差額（過不足） -->
+        <div id="diffCard" class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm transition-colors">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-bold text-slate-500">差額（過不足）</span>
+            <span id="diffBadge" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">未入力</span>
+          </div>
+          <div class="text-right">
+            <span id="diffAmountDisplay" class="text-xl font-bold text-slate-700 tracking-tight">-390,000</span>
+            <span class="text-xs font-bold text-slate-600 ml-0.5">円</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 金種入力テーブル -->
+    <main class="p-3 sm:p-4">
+      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+        <!-- テーブルヘッダー -->
+        <div class="grid grid-cols-12 bg-slate-100 text-slate-600 text-xs font-bold py-2.5 px-2.5 border-b border-slate-200">
+          <div class="col-span-3">金種</div>
+          <div class="col-span-6 text-center">枚数 / 本数</div>
+          <div class="col-span-3 text-right">金額</div>
+        </div>
+
+        <!-- 金種リスト（JavaScriptで動的生成） -->
+        <div id="denominationList" class="divide-y divide-slate-100">
+          <!-- 行がここに入ります -->
+        </div>
+
+        <!-- バラ銭入力行（1円の下に配置・金額直接入力） -->
+        <div class="grid grid-cols-12 items-center py-2.5 px-2.5 bg-emerald-50/40 border-t border-slate-200">
+          <div class="col-span-4 pr-1">
+            <div class="font-bold text-slate-800 text-sm sm:text-base leading-tight">バラ銭</div>
+            <div class="text-[10px] text-slate-400 mt-0.5">端数の金額</div>
+          </div>
+          <div class="col-span-8 flex items-center justify-end gap-1.5">
+            <input 
+              type="number" 
+              id="looseCoinsInput" 
+              inputmode="numeric" 
+              min="0"
+              placeholder="0"
+              class="qty-input w-32 sm:w-36 text-right font-bold text-lg text-slate-900 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+            >
+            <span class="text-xs font-bold text-slate-600">円</span>
+          </div>
+        </div>
+
+        <!-- テーブルフッター（合計行） -->
+        <div class="grid grid-cols-12 bg-slate-800 text-white py-3 px-3 items-center">
+          <div class="col-span-6 text-sm font-bold">総合計</div>
+          <div class="col-span-6 text-right">
+            <span id="footerTotalDisplay" class="text-lg font-bold tracking-tight">0</span>
+            <span class="text-xs font-medium ml-1">円</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- LINE送信 / コピーボタンエリア -->
+      <div class="mt-4 space-y-2.5">
+        <!-- LINEトークへ直接送信（LINE内ブラウザ起動時に表示） -->
+        <button 
+          type="button" 
+          id="sendLineBtn"
+          class="w-full hidden bg-[#06C755] hover:bg-[#05b34c] active:bg-[#049e43] text-white font-bold py-3.5 px-4 rounded-xl shadow-sm transition-all items-center justify-center gap-2 text-base"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+          結果をLINEに送信
+        </button>
+
+        <!-- クリップボードコピーボタン -->
+        <button 
+          type="button" 
+          id="copyLineBtn"
+          class="w-full bg-[#06C755] hover:bg-[#05b34c] active:bg-[#049e43] text-white font-bold py-3.5 px-4 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 text-base"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          結果をコピー（LINE送信用）
+        </button>
+      </div>
+
+      <!-- 補足メモ -->
+      <p class="text-xs text-slate-400 mt-3 text-center">
+        ※ 100円以下は「本数（1本＝50枚分）」のみで計算します
+      </p>
+    </main>
+
+  </div>
+
+  <!-- アプリ終了後の待機・終了画面（ブラウザ仕様でタブを閉じられない場合の表示） -->
+  <div id="exitedScreen" class="fixed inset-0 bg-slate-900 text-white z-40 hidden flex-col items-center justify-center p-6 text-center">
+    <div class="w-16 h-16 rounded-2xl bg-slate-800 border border-slate-700 flex items-center justify-center mb-4 shadow-lg">
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+        <polyline points="22 4 12 14.01 9 11.01"></polyline>
+      </svg>
+    </div>
+    <h2 class="text-xl font-bold mb-2">アプリを終了しました</h2>
+    <p class="text-sm text-slate-400 mb-8 max-w-xs leading-relaxed">
+      ブラウザの「×」ボタンまたはホームボタンで画面を閉じてください。
+    </p>
+    <button 
+      type="button" 
+      id="reopenAppBtn"
+      class="bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 border border-slate-600 font-bold text-sm px-6 py-3 rounded-xl transition-colors"
+    >
+      アプリに戻る
+    </button>
+  </div>
+
+  <!-- 入力クリアー確認ダイアログ -->
+  <div id="confirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4 transition-opacity">
+    <div class="bg-white rounded-2xl max-w-xs w-full p-5 shadow-xl border border-slate-100 transform transition-all">
+      <h2 class="text-base font-bold text-slate-800 mb-2">入力のクリアー</h2>
+      <p class="text-sm text-slate-600 mb-5 leading-relaxed">
+        入力した「枚数」「本数」「バラ銭」をすべて削除して初期化しますか？<br>
+        <span class="text-xs text-slate-400">（※設定金額は維持されます）</span>
+      </p>
+      <div class="flex gap-2.5">
+        <button 
+          type="button" 
+          id="cancelClearBtn"
+          class="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition-colors"
+        >
+          キャンセル
+        </button>
+        <button 
+          type="button" 
+          id="executeClearBtn"
+          class="flex-1 py-2.5 px-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-sm shadow-sm transition-colors"
+        >
+          削除する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- アプリ終了確認ダイアログ -->
+  <div id="exitConfirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4 transition-opacity">
+    <div class="bg-white rounded-2xl max-w-xs w-full p-5 shadow-xl border border-slate-100 transform transition-all">
+      <h2 class="text-base font-bold text-slate-800 mb-2">アプリの終了</h2>
+      <p class="text-sm text-slate-600 mb-5 leading-relaxed">
+        金庫引継計算アプリを終了しますか？<br>
+        <span class="text-xs text-slate-400">（※現在の入力内容は自動保存されています）</span>
+      </p>
+      <div class="flex gap-2.5">
+        <button 
+          type="button" 
+          id="cancelExitBtn"
+          class="flex-1 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition-colors"
+        >
+          キャンセル
+        </button>
+        <button 
+          type="button" 
+          id="executeExitBtn"
+          class="flex-1 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm shadow-sm transition-colors"
+        >
+          終了する
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 完了トースト通知 -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-200 z-50 whitespace-nowrap">
+    入力内容をクリアしました
+  </div>
+
+  <script>
+    /**
+     * ★ LINEミニアプリ設定
+     * LINE Developersコンソールで発行されたLIFF IDに書き換えてください。
+     */
+    const LIFF_ID = 'YOUR_LIFF_ID_HERE';
+
+    /**
+     * 金種データ定義
+     * ・10,000円〜500円：単位は「枚」、1単位あたりの金額は額面通り
+     * ・100円〜1円：単位は「本」（棒金＝50枚分）、1本あたりの金額は額面×50
+     */
+    const DENOMINATIONS = [
+      { id: 'd10000', label: '10,000円', unitValue: 10000, unitLabel: '枚', subLabel: '' },
+      { id: 'd5000',  label: '5,000円',  unitValue: 5000,  unitLabel: '枚', subLabel: '' },
+      { id: 'd1000',  label: '1,000円',  unitValue: 1000,  unitLabel: '枚', subLabel: '' },
+      { id: 'd500',   label: '500円',    unitValue: 500,   unitLabel: '枚', subLabel: '' },
+      { id: 'd100',   label: '100円',    unitValue: 5000,  unitLabel: '本', subLabel: '1本=5,000円' },
+      { id: 'd50',    label: '50円',     unitValue: 2500,  unitLabel: '本', subLabel: '1本=2,500円' },
+      { id: 'd10',    label: '10円',     unitValue: 500,   unitLabel: '本', subLabel: '1本=500円' },
+      { id: 'd5',     label: '5円',      unitValue: 250,   unitLabel: '本', subLabel: '1本=250円' },
+      { id: 'd1',     label: '1円',      unitValue: 50,    unitLabel: '本', subLabel: '1本=50円' }
+    ];
+
+    const STORAGE_KEY = 'safe_handover_data_v1';
+
+    // LIFFの初期化状態
+    let isLiffReady = false;
+
+    // DOM要素の取得
+    const listContainer = document.getElementById('denominationList');
+    const targetAmountInput = document.getElementById('targetAmount');
+    const looseCoinsInput = document.getElementById('looseCoinsInput');
+    const totalAmountDisplay = document.getElementById('totalAmountDisplay');
+    const footerTotalDisplay = document.getElementById('footerTotalDisplay');
+    const diffAmountDisplay = document.getElementById('diffAmountDisplay');
+    const diffCard = document.getElementById('diffCard');
+    const diffBadge = document.getElementById('diffBadge');
+    
+    const sendLineBtn = document.getElementById('sendLineBtn');
+    const copyLineBtn = document.getElementById('copyLineBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const confirmModal = document.getElementById('confirmModal');
+    const cancelClearBtn = document.getElementById('cancelClearBtn');
+    const executeClearBtn = document.getElementById('executeClearBtn');
+
+    // アプリ終了関連DOM要素
+    const exitAppBtn = document.getElementById('exitAppBtn');
+    const exitConfirmModal = document.getElementById('exitConfirmModal');
+    const cancelExitBtn = document.getElementById('cancelExitBtn');
+    const executeExitBtn = document.getElementById('executeExitBtn');
+    const exitedScreen = document.getElementById('exitedScreen');
+    const reopenAppBtn = document.getElementById('reopenAppBtn');
+
+    const toast = document.getElementById('toast');
+
+    /**
+     * LIFF（LINEミニアプリ）の初期化処理
+     */
+    async function initLiff() {
+      if (typeof liff === 'undefined') {
+        return;
+      }
+
+      // LIFF IDが未設定の場合はスキップ（通常ブラウザとして動作）
+      if (!LIFF_ID || LIFF_ID === 'YOUR_LIFF_ID_HERE') {
+        console.warn('LIFF IDが未設定です。通常ブラウザモードで動作します。');
+        return;
+      }
+
+      try {
+        await liff.init({ liffId: LIFF_ID });
+        isLiffReady = true;
+
+        // LINEアプリ内ブラウザで開いている場合、「結果をLINEに送信」ボタンを表示
+        if (liff.isInClient()) {
+          sendLineBtn.classList.remove('hidden');
+          sendLineBtn.classList.add('flex');
+
+          // コピーボタンはサブボタンのスタイルに変更
+          copyLineBtn.classList.remove('bg-[#06C755]', 'hover:bg-[#05b34c]', 'active:bg-[#049e43]', 'text-white');
+          copyLineBtn.classList.add('bg-white', 'hover:bg-slate-50', 'active:bg-slate-100', 'text-slate-700', 'border', 'border-slate-300');
+        }
+      } catch (err) {
+        console.error('LIFF初期化エラー:', err);
+      }
+    }
+
+    /**
+     * 数値を3桁カンマ区切りにフォーマット
+     */
+    function formatNumber(num) {
+      return num.toLocaleString('ja-JP');
+    }
+
+    /**
+     * 金種リストのHTMLを生成して描画（左右に - / + ボタンを配置）
+     */
+    function renderRows() {
+      listContainer.innerHTML = '';
+
+      DENOMINATIONS.forEach((item, index) => {
+        const isRoll = item.unitLabel === '本';
+        const row = document.createElement('div');
+        row.className = `grid grid-cols-12 items-center py-2 px-2.5 transition-colors ${isRoll ? 'bg-amber-50/30' : 'bg-white'}`;
+
+        // バッジの色分け（枚＝ブルー系、本＝アンバー系）
+        const badgeClass = isRoll 
+          ? 'bg-amber-100 text-amber-800 border-amber-200' 
+          : 'bg-blue-50 text-blue-700 border-blue-200';
+
+        row.innerHTML = `
+          <!-- 金種ラベル（col-span-3） -->
+          <div class="col-span-3 pr-0.5">
+            <div class="font-bold text-slate-800 text-sm sm:text-base leading-tight">${item.label}</div>
+            ${item.subLabel ? `<div class="text-[9px] sm:text-[10px] text-slate-400 mt-0.5 leading-none">${item.subLabel}</div>` : ''}
+          </div>
+
+          <!-- 数量入力（-ボタン / 入力欄 / +ボタン / 単位）（col-span-6） -->
+          <div class="col-span-6 flex items-center justify-center gap-1">
+            <button 
+              type="button" 
+              data-target="input_${item.id}" 
+              data-delta="-1"
+              aria-label="${item.label}を1減らす"
+              class="step-btn w-8 h-9 flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 text-slate-700 font-bold text-lg select-none transition-colors shrink-0"
+            >−</button>
+
+            <input 
+              type="number" 
+              id="input_${item.id}" 
+              data-id="${item.id}"
+              data-index="${index}"
+              inputmode="numeric" 
+              min="0"
+              placeholder="0"
+              class="qty-input w-12 sm:w-14 text-right font-bold text-base sm:text-lg text-slate-900 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
+            >
+
+            <button 
+              type="button" 
+              data-target="input_${item.id}" 
+              data-delta="1"
+              aria-label="${item.label}を1増やす"
+              class="step-btn w-8 h-9 flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 border border-slate-300 text-slate-700 font-bold text-lg select-none transition-colors shrink-0"
+            >＋</button>
+
+            <span class="text-[11px] font-bold px-1 py-1 rounded border ${badgeClass} select-none shrink-0">
+              ${item.unitLabel}
+            </span>
+          </div>
+
+          <!-- 小計金額（col-span-3） -->
+          <div class="col-span-3 text-right pl-0.5">
+            <span id="subtotal_${item.id}" class="font-bold text-slate-700 text-sm sm:text-base">0</span>
+            <span class="text-[11px] text-slate-500 ml-0.5">円</span>
+          </div>
+        `;
+
+        listContainer.appendChild(row);
+      });
+
+      attachInputListeners();
+    }
+
+    /**
+     * 入力フィールドおよび +/- ボタンのイベントリスナー設定
+     */
+    function attachInputListeners() {
+      const inputs = document.querySelectorAll('.qty-input');
+      
+      inputs.forEach((input, idx) => {
+        // 値変更時にリアルタイム計算＆保存
+        input.addEventListener('input', () => {
+          if (input.value !== '' && Number(input.value) < 0) {
+            input.value = 0;
+          }
+          calculateAll();
+          saveState();
+        });
+
+        // フォーカス時に全選択して打ち直しやすくする
+        input.addEventListener('focus', () => {
+          input.select();
+        });
+
+        // Enterキーで次の金種へ移動
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            const nextInput = inputs[idx + 1];
+            if (nextInput) {
+              nextInput.focus();
+            } else {
+              input.blur();
+            }
+          }
+        });
+      });
+
+      // +/- ボタンのクリックイベント
+      const stepBtns = document.querySelectorAll('.step-btn');
+      stepBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetId = btn.getAttribute('data-target');
+          const delta = parseInt(btn.getAttribute('data-delta'), 10);
+          const inputEl = document.getElementById(targetId);
+          if (!inputEl) return;
+
+          const currentVal = parseInt(inputEl.value, 10) || 0;
+          const nextVal = Math.max(0, currentVal + delta);
+          inputEl.value = nextVal === 0 ? '' : nextVal;
+
+          calculateAll();
+          saveState();
+        });
+      });
+
+      // 設定金額の変更監視
+      targetAmountInput.addEventListener('input', () => {
+        calculateAll();
+        saveState();
+      });
+
+      targetAmountInput.addEventListener('focus', () => {
+        targetAmountInput.select();
+      });
+    }
+
+    /**
+     * 全体の金額と過不足を計算して画面を更新
+     */
+    function calculateAll() {
+      let grandTotal = 0;
+
+      DENOMINATIONS.forEach((item) => {
+        const inputEl = document.getElementById(`input_${item.id}`);
+        const subtotalEl = document.getElementById(`subtotal_${item.id}`);
+        
+        const qty = parseInt(inputEl.value, 10) || 0;
+        const subtotal = qty * item.unitValue;
+        grandTotal += subtotal;
+
+        subtotalEl.textContent = formatNumber(subtotal);
+        
+        // 金額が入っている行は文字色を強調
+        if (subtotal > 0) {
+          subtotalEl.classList.remove('text-slate-700');
+          subtotalEl.classList.add('text-slate-900');
+        } else {
+          subtotalEl.classList.remove('text-slate-900');
+          subtotalEl.classList.add('text-slate-700');
+        }
+      });
+
+      // バラ銭（金額直接入力）を加算
+      const looseCoins = parseInt(looseCoinsInput.value, 10) || 0;
+      grandTotal += looseCoins;
+
+      // 合計金額の更新
+      totalAmountDisplay.textContent = formatNumber(grandTotal);
+      footerTotalDisplay.textContent = formatNumber(grandTotal);
+
+      // 設定金額との差額計算（現在合計 - 設定金額）
+      const targetAmount = parseInt(targetAmountInput.value, 10) || 0;
+      const diff = grandTotal - targetAmount;
+
+      // 差額の表示スタイル切り替え
+      diffCard.classList.remove('bg-emerald-50', 'border-emerald-300', 'bg-rose-50', 'border-rose-300', 'bg-amber-50', 'border-amber-300', 'bg-white', 'border-slate-200');
+      diffBadge.classList.remove('bg-emerald-500', 'text-white', 'bg-rose-500', 'bg-amber-500', 'bg-slate-100', 'text-slate-600');
+      diffAmountDisplay.classList.remove('text-emerald-700', 'text-rose-600', 'text-amber-700', 'text-slate-700');
+
+      if (diff === 0) {
+        // ピッタリ一致
+        diffCard.classList.add('bg-emerald-50', 'border-emerald-300');
+        diffBadge.classList.add('bg-emerald-500', 'text-white');
+        diffBadge.textContent = '一致 OK';
+        diffAmountDisplay.classList.add('text-emerald-700');
+        diffAmountDisplay.textContent = '0';
+      } else if (diff > 0) {
+        // 過剰（プラス）
+        diffCard.classList.add('bg-amber-50', 'border-amber-300');
+        diffBadge.classList.add('bg-amber-500', 'text-white');
+        diffBadge.textContent = '過剰 (+)';
+        diffAmountDisplay.classList.add('text-amber-700');
+        diffAmountDisplay.textContent = `+${formatNumber(diff)}`;
+      } else {
+        // 不足（マイナス）
+        diffCard.classList.add('bg-rose-50', 'border-rose-300');
+        diffBadge.classList.add('bg-rose-500', 'text-white');
+        diffBadge.textContent = '不足 (-)';
+        diffAmountDisplay.classList.add('text-rose-600');
+        diffAmountDisplay.textContent = formatNumber(diff);
+      }
+    }
+
+    /**
+     * LINE送信用のテキストを生成
+     */
+    function buildResultText() {
+      const now = new Date();
+      const month = now.getMonth() + 1;
+      const day = now.getDate();
+      const hours = String(now.getHours()).padStart(2, '0');
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+
+      let grandTotal = 0;
+      const lines = [];
+
+      lines.push(`【金庫引継】${month}/${day} ${hours}:${minutes}`);
+      lines.push('━━━━━━━━━━━━━━');
+
+      DENOMINATIONS.forEach((item) => {
+        const inputEl = document.getElementById(`input_${item.id}`);
+        const qty = parseInt(inputEl.value, 10) || 0;
+        const subtotal = qty * item.unitValue;
+        grandTotal += subtotal;
+        lines.push(`${item.label}：${qty}${item.unitLabel}（${formatNumber(subtotal)}円）`);
+      });
+
+      const looseCoins = parseInt(looseCoinsInput.value, 10) || 0;
+      grandTotal += looseCoins;
+      lines.push(`バラ銭：${formatNumber(looseCoins)}円`);
+
+      const targetAmount = parseInt(targetAmountInput.value, 10) || 0;
+      const diff = grandTotal - targetAmount;
+      let diffText = '0円（一致 OK）';
+      if (diff > 0) {
+        diffText = `+${formatNumber(diff)}円（過剰）`;
+      } else if (diff < 0) {
+        diffText = `${formatNumber(diff)}円（不足）`;
+      }
+
+      lines.push('━━━━━━━━━━━━━━');
+      lines.push(`合計金額：${formatNumber(grandTotal)}円`);
+      lines.push(`設定金額：${formatNumber(targetAmount)}円`);
+      lines.push(`差額：${diffText}`);
+
+      return lines.join('\n');
+    }
+
+    /**
+     * LINEトークへ結果を直接送信（LIFF inClient時）
+     */
+    async function sendResultToLine() {
+      const messageText = buildResultText();
+
+      if (isLiffReady && liff.isInClient()) {
+        try {
+          await liff.sendMessages([
+            {
+              type: 'text',
+              text: messageText
+            }
+          ]);
+          showToast('LINEトークに送信しました！');
+          // 送信後に少し待ってからミニアプリを閉じる
+          setTimeout(() => {
+            liff.closeWindow();
+          }, 800);
+        } catch (err) {
+          console.error('LINE送信エラー:', err);
+          // 送信権限(chat_message.write)が無い場合などはコピーへフォールバック
+          copyResultForLine();
+        }
+      } else {
+        copyResultForLine();
+      }
+    }
+
+    /**
+     * LINE送信用のテキストをクリップボードにコピー
+     */
+    function copyResultForLine() {
+      const textToCopy = buildResultText();
+
+      // iFrame環境でも確実に動作するよう textarea + execCommand('copy') を使用
+      const tempTextarea = document.createElement('textarea');
+      tempTextarea.value = textToCopy;
+      tempTextarea.style.position = 'fixed';
+      tempTextarea.style.left = '-9999px';
+      tempTextarea.style.top = '0';
+      document.body.appendChild(tempTextarea);
+      tempTextarea.focus();
+      tempTextarea.select();
+
+      try {
+        const successful = document.execCommand('copy');
+        if (successful) {
+          showToast('LINE用に結果をコピーしました！');
+        } else {
+          showToast('コピーに失敗しました');
+        }
+      } catch (err) {
+        showToast('コピーに失敗しました');
+      }
+
+      document.body.removeChild(tempTextarea);
+    }
+
+    /**
+     * 入力状態をローカルストレージへ保存（誤ってリロードしても消えないように）
+     */
+    function saveState() {
+      try {
+        const quantities = {};
+        DENOMINATIONS.forEach((item) => {
+          const val = document.getElementById(`input_${item.id}`).value;
+          if (val !== '') {
+            quantities[item.id] = val;
+          }
+        });
+        const state = {
+          targetAmount: targetAmountInput.value,
+          looseCoins: looseCoinsInput.value,
+          quantities: quantities
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // ストレージ制限時は無視
+      }
+    }
+
+    /**
+     * 保存された状態を復元
+     */
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const state = JSON.parse(raw);
+        if (state.targetAmount !== undefined && state.targetAmount !== '') {
+          targetAmountInput.value = state.targetAmount;
+        }
+        if (state.looseCoins !== undefined) {
+          looseCoinsInput.value = state.looseCoins;
+        }
+        if (state.quantities) {
+          DENOMINATIONS.forEach((item) => {
+            if (state.quantities[item.id] !== undefined) {
+              document.getElementById(`input_${item.id}`).value = state.quantities[item.id];
+            }
+          });
+        }
+      } catch (e) {
+        // パースエラー時は初期値のまま
+      }
+    }
+
+    /**
+     * トースト通知を表示
+     */
+    let toastTimer = null;
+    function showToast(message) {
+      toast.textContent = message;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2200);
+    }
+
+    // LINE送信・コピーボタンのイベント
+    sendLineBtn.addEventListener('click', sendResultToLine);
+    copyLineBtn.addEventListener('click', copyResultForLine);
+
+    /**
+     * クリアーボタンおよび確認モーダルの制御
+     */
+    clearBtn.addEventListener('click', () => {
+      confirmModal.classList.remove('hidden');
+      confirmModal.classList.add('flex');
+    });
+
+    cancelClearBtn.addEventListener('click', () => {
+      confirmModal.classList.add('hidden');
+      confirmModal.classList.remove('flex');
+    });
+
+    // モーダル背景タップで閉じる
+    confirmModal.addEventListener('click', (e) => {
+      if (e.target === confirmModal) {
+        confirmModal.classList.add('hidden');
+        confirmModal.classList.remove('flex');
+      }
+    });
+
+    // 削除実行（枚数と本数とバラ銭の入力セルをすべて空にして初期化）
+    executeClearBtn.addEventListener('click', () => {
+      DENOMINATIONS.forEach((item) => {
+        const inputEl = document.getElementById(`input_${item.id}`);
+        inputEl.value = '';
+      });
+      looseCoinsInput.value = '';
+      calculateAll();
+      saveState();
+
+      confirmModal.classList.add('hidden');
+      confirmModal.classList.remove('flex');
+      showToast('入力内容をクリアーしました');
+    });
+
+    /**
+     * アプリ終了ボタンおよび確認モーダルの制御
+     */
+    exitAppBtn.addEventListener('click', () => {
+      exitConfirmModal.classList.remove('hidden');
+      exitConfirmModal.classList.add('flex');
+    });
+
+    cancelExitBtn.addEventListener('click', () => {
+      exitConfirmModal.classList.add('hidden');
+      exitConfirmModal.classList.remove('flex');
+    });
+
+    exitConfirmModal.addEventListener('click', (e) => {
+      if (e.target === exitConfirmModal) {
+        exitConfirmModal.classList.add('hidden');
+        exitConfirmModal.classList.remove('flex');
+      }
+    });
+
+    // 終了実行（LINEミニアプリ内ならliff.closeWindow()を優先実行）
+    executeExitBtn.addEventListener('click', () => {
+      saveState();
+      exitConfirmModal.classList.add('hidden');
+      exitConfirmModal.classList.remove('flex');
+
+      // LINE内ブラウザの場合はミニアプリを閉じる
+      if (isLiffReady && liff.isInClient()) {
+        liff.closeWindow();
+        return;
+      }
+
+      // 通常ブラウザの場合は終了画面を表示
+      exitedScreen.classList.remove('hidden');
+      exitedScreen.classList.add('flex');
+
+      // ブラウザタブ・PWAウィンドウを閉じる試行
+      try {
+        window.open('', '_self', '');
+        window.close();
+      } catch (e) {
+        // セキュリティ制限で閉じられない場合は終了画面のまま待機
+      }
+    });
+
+    // アプリに戻るボタン
+    reopenAppBtn.addEventListener('click', () => {
+      exitedScreen.classList.add('hidden');
+      exitedScreen.classList.remove('flex');
+    });
+
+    // 初期化処理
+    window.addEventListener('DOMContentLoaded', () => {
+      renderRows();
+      loadState();
+      calculateAll();
+      initLiff();
+    });
+  </script>
+</body>
+</html>
