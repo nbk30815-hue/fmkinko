@@ -80,6 +80,12 @@
     <!-- 上部サマリーエリア（設定金額・現在合計・過不足） -->
     <section class="bg-slate-50 p-4 border-b border-slate-200 space-y-3">
       
+      <!-- LIFFエラー通知バナー（初期化エラー発生時のみ表示） -->
+      <div id="liffErrorBanner" class="hidden bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-xl p-2.5 leading-relaxed">
+        <span class="font-bold">⚠️ LINE連携のお知らせ：</span>
+        <span id="liffErrorText">初期化に失敗したため、通常モード（コピー利用可）で動作しています。</span>
+      </div>
+
       <!-- 設定金額（初期値390,000円・変更可能） -->
       <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between">
         <div>
@@ -92,6 +98,7 @@
             id="targetAmount" 
             value="390000" 
             inputmode="numeric"
+            pattern="[0-9]*"
             class="w-32 text-right font-bold text-lg text-slate-800 bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
           >
           <span class="text-sm font-bold text-slate-600">円</span>
@@ -149,6 +156,7 @@
               type="number" 
               id="looseCoinsInput" 
               inputmode="numeric" 
+              pattern="[0-9]*"
               min="0"
               placeholder="0"
               class="qty-input w-32 sm:w-36 text-right font-bold text-lg text-slate-900 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
@@ -169,7 +177,7 @@
 
       <!-- LINE送信 / コピーボタンエリア -->
       <div class="mt-4 space-y-2.5">
-        <!-- LINEトークへ直接送信（LINE内ブラウザ起動時に表示） -->
+        <!-- LINEトークへ直接送信（LINE内ブラウザ起動かつAPI利用可能時に表示） -->
         <button 
           type="button" 
           id="sendLineBtn"
@@ -322,6 +330,8 @@
     const diffAmountDisplay = document.getElementById('diffAmountDisplay');
     const diffCard = document.getElementById('diffCard');
     const diffBadge = document.getElementById('diffBadge');
+    const liffErrorBanner = document.getElementById('liffErrorBanner');
+    const liffErrorText = document.getElementById('liffErrorText');
     
     const sendLineBtn = document.getElementById('sendLineBtn');
     const copyLineBtn = document.getElementById('copyLineBtn');
@@ -345,6 +355,7 @@
      */
     async function initLiff() {
       if (typeof liff === 'undefined') {
+        console.warn('LIFF SDKが読み込まれていません。');
         return;
       }
 
@@ -358,8 +369,8 @@
         await liff.init({ liffId: LIFF_ID });
         isLiffReady = true;
 
-        // LINEアプリ内ブラウザで開いている場合、「結果をLINEに送信」ボタンを表示
-        if (liff.isInClient()) {
+        // LINEアプリ内ブラウザで開いており、かつ sendMessages API が利用可能な場合のみ直接送信ボタンを表示
+        if (liff.isInClient() && liff.isApiAvailable && liff.isApiAvailable('sendMessages')) {
           sendLineBtn.classList.remove('hidden');
           sendLineBtn.classList.add('flex');
 
@@ -369,6 +380,12 @@
         }
       } catch (err) {
         console.error('LIFF初期化エラー:', err);
+        // エラーが起きた場合でもアプリ自体は使えるよう、控えめな通知バナーを出す
+        if (liffErrorBanner && liffErrorText) {
+          const msg = err && err.message ? err.message : 'LIFFの初期化に失敗しました';
+          liffErrorText.textContent = `通常モードで動作中です（${msg}）`;
+          liffErrorBanner.classList.remove('hidden');
+        }
       }
     }
 
@@ -418,6 +435,7 @@
               data-id="${item.id}"
               data-index="${index}"
               inputmode="numeric" 
+              pattern="[0-9]*"
               min="0"
               placeholder="0"
               class="qty-input w-12 sm:w-14 text-right font-bold text-base sm:text-lg text-slate-900 bg-slate-50 border border-slate-300 rounded-lg px-1.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all"
@@ -631,7 +649,7 @@
     async function sendResultToLine() {
       const messageText = buildResultText();
 
-      if (isLiffReady && liff.isInClient()) {
+      if (isLiffReady && liff.isInClient() && liff.isApiAvailable && liff.isApiAvailable('sendMessages')) {
         try {
           await liff.sendMessages([
             {
@@ -642,27 +660,45 @@
           showToast('LINEトークに送信しました！');
           // 送信後に少し待ってからミニアプリを閉じる
           setTimeout(() => {
-            liff.closeWindow();
+            try {
+              liff.closeWindow();
+            } catch (e) {
+              // 閉じられない環境は無視
+            }
           }, 800);
         } catch (err) {
           console.error('LINE送信エラー:', err);
           // 送信権限(chat_message.write)が無い場合などはコピーへフォールバック
-          copyResultForLine();
+          showToast('直接送信できなかったためコピーしました');
+          copyResultForLine(true);
         }
       } else {
-        copyResultForLine();
+        copyResultForLine(false);
       }
     }
 
     /**
      * LINE送信用のテキストをクリップボードにコピー
+     * Clipboard API と execCommand のハイブリッドでLINE WebViewにも対応
      */
-    function copyResultForLine() {
+    async function copyResultForLine(suppressToast = false) {
       const textToCopy = buildResultText();
 
-      // iFrame環境でも確実に動作するよう textarea + execCommand('copy') を使用
+      // 1. まずは最新の Clipboard API を試行
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(textToCopy);
+          if (!suppressToast) showToast('LINE用に結果をコピーしました！');
+          return;
+        } catch (err) {
+          // 失敗した場合はフォールバックへ進む
+        }
+      }
+
+      // 2. フォールバック（textarea + execCommand）
       const tempTextarea = document.createElement('textarea');
       tempTextarea.value = textToCopy;
+      tempTextarea.setAttribute('readonly', '');
       tempTextarea.style.position = 'fixed';
       tempTextarea.style.left = '-9999px';
       tempTextarea.style.top = '0';
@@ -672,16 +708,16 @@
 
       try {
         const successful = document.execCommand('copy');
-        if (successful) {
-          showToast('LINE用に結果をコピーしました！');
-        } else {
-          showToast('コピーに失敗しました');
+        if (!suppressToast) {
+          showToast(successful ? 'LINE用に結果をコピーしました！' : 'コピーに失敗しました');
         }
       } catch (err) {
-        showToast('コピーに失敗しました');
+        if (!suppressToast) {
+          showToast('コピーに失敗しました');
+        }
+      } finally {
+        document.body.removeChild(tempTextarea);
       }
-
-      document.body.removeChild(tempTextarea);
     }
 
     /**
@@ -745,12 +781,12 @@
       toastTimer = setTimeout(() => {
         toast.classList.remove('opacity-100');
         toast.classList.add('opacity-0');
-      }, 2200);
+      }, 2500);
     }
 
     // LINE送信・コピーボタンのイベント
     sendLineBtn.addEventListener('click', sendResultToLine);
-    copyLineBtn.addEventListener('click', copyResultForLine);
+    copyLineBtn.addEventListener('click', () => copyResultForLine(false));
 
     /**
      * クリアーボタンおよび確認モーダルの制御
@@ -816,8 +852,12 @@
 
       // LINE内ブラウザの場合はミニアプリを閉じる
       if (isLiffReady && liff.isInClient()) {
-        liff.closeWindow();
-        return;
+        try {
+          liff.closeWindow();
+          return;
+        } catch (e) {
+          // 閉じられない場合は下の終了画面を表示
+        }
       }
 
       // 通常ブラウザの場合は終了画面を表示
